@@ -1,0 +1,11 @@
+# Editor files generated locally by Herdr
+mods/*/*.d.ts
+mods/*/jsconfig.json
+*.error
+*.log
+*.tmp
+*.bak
+*.local.*
+.DS_Store
+Thumbs.db
+node_modules/

@@ -1,0 +1,14 @@
+The Pass ZH
+Based on The Pass by isaacin42, distributed under Apache License 2.0.
+https://github.com/isaacin42/herdr-layouts/tree/73bf616382d6b5c0ae5f73edf3cd122c4f51cda9/pass
+
+Modifications by davidLi17, 2026-12-12
+- layouts/pass-zh.json and mods/pass-zh/mod.json use independent names.
+  The layout retains the native title bar and its Windows controls.
+- The scripts in mods/pass-zh add bilingual UI, filters, task titles,
+  single-click focus, preview race handling and Codex --no-daemon.
+- The original theme, layout thumbnail and ticket art are retained.
+- The documentation preview uses fictional data.
+
+Space Mono and VT323 retain their own SIL Open Font License 1.1 files.
+See mods/pass-zh/fonts/OFL-SpaceMono.txt and OFL-VT323.txt.
