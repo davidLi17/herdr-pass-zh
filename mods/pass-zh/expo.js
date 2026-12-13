@@ -14,7 +14,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { hc, run, focused, nextCommand } from "herdr";
-import { tr, taskLabel, C, unit, root, tickets, current, select, selectionVersion, changed, statusBadge, visibleTickets, code, number, clean, ago, tape, plate, flash, lastFlash } from "./kit.js";
+import { tr, taskLabel, C, unit, root, tickets, current, select, selectionVersion, changed, statusBadge, visibleTickets, ticketLocation, ticketMachine, number, clean, ago, tape, plate, flash, lastFlash } from "./kit.js";
 import { openOrder } from "./order.js";
 
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]/g;
@@ -65,7 +65,7 @@ export default class Expo {
     }
     if (c === "fire") this.focus.focus();
     else if (c === "new") openOrder();
-    else if (c === "go" && t) run("agent.focus", { terminal: t.address });
+    else if (c === "go" && t) select(t.address);
     else if (c === "yes" && t) this.call(cx, t, tr("确认当前选项", "YES CHEF"), ["keys", t.address, "enter"]);
     else if (c === "hold" && t) this.call(cx, t, tr("停止本轮", "HOLD"), ["interrupt", "--timeout", "3", t.address]);
   }
@@ -108,7 +108,7 @@ export default class Expo {
     cx.spawn(async (cx) => {
       try {
         const r = await hc(args);
-        if (r.code === 0) flash(`${label} → #${number(t.address)} ${code(t.space_name)}.${t.tab_index} ${tr("已送达", "HEARD")}`, true);
+        if (r.code === 0) flash(`${label} → #${number(t.address)} ${ticketLocation(t)} ${tr("已送达", "HEARD")}`, true);
         else flash(`${label} ${tr("失败", "FAILED")}: ${firstLine(r.stderr || r.stdout)}`, false);
       } catch (e) {
         flash(`${label} ${tr("失败", "FAILED")}: ${String(e)}`, false);
@@ -168,7 +168,7 @@ export default class Expo {
       .gap(u(8))
       .items_center()
       .child(tape(u, tr("任务详情", "EXPO"), C.tapeBlue))
-      .child(div().flex_1().min_w(0).truncate().text_color(C.muted).child(t ? `#${number(t.address)}  ${code(t.space_name)}.${t.tab_index}  ·  ${t.info?.space.machine ? t.info.space.machine.toUpperCase() : tr("本机", "LOCAL")}` : tr("还没选任务", "NO TICKET")));
+      .child(div().flex_1().min_w(0).truncate().text_color(C.muted).child(t ? `#${number(t.address)}  ${ticketLocation(t)}  ·  ${ticketMachine(t)}` : tr("还没选任务", "NO TICKET")));
     if (!t && tickets().length)
       return panel.child(head).child(div().text_color(C.muted).child(tr("点上方任务单，左边直接打字，右边看进展。", "Select a ticket to type in its terminal and see its latest output.")));
     if (!t)
@@ -177,7 +177,7 @@ export default class Expo {
         .child(div().text_color(C.muted).child(tr("派出任务后，进展会显示在上方。", "The rail is empty. NEW TICKET fires an agent with its first order.")))
         .child(plate(u, "pass-expo-new", tr("派新任务", "NEW TICKET"), () => openOrder(), { fill: C.lamp, ink: C.lampInk }));
 
-    const order = (t.tab_name || "").toUpperCase();
+    const order = (t.tab_name || (t.background ? t.title : "") || "").toUpperCase();
     const title = clean(t.title);
     const task = taskLabel(t);
     const tab = String(t.tab_name ?? "").trim();
@@ -289,7 +289,7 @@ export default class Expo {
       .child(strip)
       .child(h_flex().flex_none().gap(u(6)).child(yes).child(pick(1)).child(pick(2)).child(pick(3)))
       .child(h_flex().flex_none().gap(u(6)).child(field).child(plate(u, "pass-fire", tr("发送", "FIRE"), (_e, cx) => this.fire(cx, t), { fill: C.lampDeep, ink: C.lampInk, h: 34, tip: tr("按回车发送给当前任务", "Send the follow-up (Enter)") })))
-      .child(h_flex().flex_none().gap(u(6)).child(hold).child(div().flex_1()).child(plate(u, "pass-go", tr("回到终端", "GO TO STATION"), () => run("agent.focus", { terminal: t.address }), { h: 40, tip: tr("回到左侧终端打字", "Focus this agent's terminal") })))
+      .child(h_flex().flex_none().gap(u(6)).child(hold).child(div().flex_1()).child(plate(u, "pass-go", tr("回到终端", "GO TO STATION"), () => select(t.address), { h: 40, tip: tr("回到左侧终端打字", "Focus this agent's terminal") })))
       .child(div().flex_none().h(u(18)).truncate().text_color(f ? (f.ok ? C.line : C.call) : C.dim).child(f ? f.msg : tr("这里只显示最近 9 行。点「刷新」查看新进展。", "Calls go to the selected ticket, on its own machine.")));
   }
 }

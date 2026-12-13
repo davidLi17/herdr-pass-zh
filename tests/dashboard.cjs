@@ -55,6 +55,8 @@ const tickets = ["working", "done", "idle", "blocked"].map((status, i) => ({
 }));
 const workspaceList = [{ id: "s", name: "Web", active: true, tabs: [{ id: "tab", index: 1 }] }];
 const spaces = () => workspaceList;
+const core = [];
+const attached = [];
 let platform = 'windows';
 const fake = {
   window: () => (platform ? { platform } : null),
@@ -64,6 +66,7 @@ const fake = {
     lang = v;
   },
   agents: () => tickets,
+  terminals: () => core,
   spaces,
   home: () => "",
   panes: () => [],
@@ -75,6 +78,11 @@ const fake = {
       pending.push({ args, resolve, reject });
     }),
   run: (cmd, args) => {
+    if (cmd === "terminal.keep") {
+      assert.equal(args.place, "tab");
+      attached.push(args.terminal);
+      return;
+    }
     assert.equal(cmd, "agent.focus");
     calls.push(args.terminal);
   },
@@ -393,6 +401,43 @@ for (const n of ["kit", "order", "expo", "header", "rail", "station", "main"]) {
   console.log(
     "PASS: one-click focus + preview, repeat click, local & remote, A-B-A, late success and error, background status no focus, no input sent",
   );
+  // The app can show "idle" for a completion already seen on this screen.
+  core.push(
+    { address: "t12", state: "live", status: "done" },
+    { address: "t80", state: "live", status: "working", name: "frame-render", status_ms: 1200 },
+    { address: "lab/t80", state: "live", status: "working", name: "frame-render" },
+    { address: "t82", state: "live", status: "done", name: "audio" },
+    { address: "t83", state: "live", status: null, program: { name: "shell" } },
+    { address: "t84", state: "finished", status: "working" },
+  );
+  redraw();
+  assert.equal(api.agentRows().length, tickets.length + 3);
+  assert.equal(api.agentRows().find((a) => a.address === "t12").status, "idle");
+  assert.equal(api.tickets().find((a) => a.address === "t80").since, 1200);
+  assert(texts.includes("frame-render") && texts.includes("LAB"));
+  assert(!shown.includes("t83") && !shown.includes("t84"));
+  assert.equal(texts[texts.indexOf("进行中") + 1], "3");
+  filterOn("working");
+  assert.deepEqual([...shown].sort(), ["lab/t80", "t10", "t80"]);
+  assert.equal(attached.length, 0);
+  assert.equal(calls.length, 8);
+  const localClick = nodes["pass-ticket-t80"];
+  nodes["pass-ticket-lab/t80"]({}, ctx);
+  assert.deepEqual(attached, ["lab/t80"]);
+  show();
+  assert.equal(pending[9].args.join(" "), "read lab/t80");
+  await finish(9, "remote preview");
+  tickets.push({ ...tickets[0], address: "lab/t80" });
+  redraw();
+  assert.equal(shown.filter((x) => x === "lab/t80").length, 1);
+  nodes["pass-ticket-lab/t80"]({}, ctx);
+  assert.equal(calls.at(-1), "lab/t80");
+  core[1].state = "finished";
+  localClick({}, ctx);
+  assert.equal(api.selected(), "lab/t80");
+  assert.equal(attached.length, 1);
+  assert.equal(calls.length, 9);
+  console.log("PASS: background counts, filter, machine IDs, attach once, status precedence, stale clicks");
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

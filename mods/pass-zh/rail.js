@@ -9,7 +9,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setAgentOrder } from "herdr";
-import { isChinese, tr, ticketFont, taskLabel, C, unit, root, tickets, current, select, changed, STATES, statusBadge, statusFilter, visibleTickets, toggleFilter, code, number, clean, ago, tape, plate } from "./kit.js";
+import { isChinese, tr, ticketFont, taskLabel, C, unit, root, tickets, current, select, changed, STATES, statusBadge, statusFilter, visibleTickets, toggleFilter, ticketLocation, ticketMachine, number, clean, ago, tape, plate } from "./kit.js";
 
 const PITCH = 166;
 const W = 152;
@@ -29,8 +29,8 @@ export default class Rail {
 
   ticket(u, t, i, isSel) {
     const style = STATES[t.status] ?? STATES.idle;
-    const where = t.info?.space.machine ? t.info.space.machine.toUpperCase() : tr("本机", "LOCAL");
-    const order = (t.tab_name || "").toUpperCase();
+    const where = ticketMachine(t);
+    const order = (t.tab_name || (t.background ? t.title : "") || "").toUpperCase();
     const title = clean(t.title);
     const task = taskLabel(t);
     const tab = String(t.tab_name ?? "").trim();
@@ -57,7 +57,7 @@ export default class Rail {
       .child(
         h_flex()
           .justify_between()
-          .child(div().child(`#${number(t.address)}  ${code(t.space_name)}.${t.tab_index}`))
+          .child(div().child(`#${number(t.address)}  ${ticketLocation(t)}`))
           .child(div().min_w(0).truncate().text_color(C.inkSoft).child(where)),
       )
       .child(div().text_color("#a79f8d").whitespace_nowrap().overflow_hidden().child("- - - - - - - - - - - - - - -"))
@@ -79,7 +79,7 @@ export default class Rail {
         cx.stop_propagation();
         select(t.address);
       })
-      .tooltip(tr([String(t.title || label).slice(0, 200), "单击切换终端和任务详情"].filter(Boolean).join("\n"), "Click to focus the terminal and show its details"))
+      .tooltip(tr([String(t.title || label).slice(0, 200), t.background ? "单击将正在运行的终端接入新标签页" : "单击切换终端和任务详情"].filter(Boolean).join("\n"), t.background ? "Click to attach this running terminal as a tab" : "Click to focus the terminal and show its details"))
       .child(div().flex().justify_center().child(image("mods/pass-zh/clip.svg").w(u(40)).h(u(18))))
       .child(body)
       .child(image(isSel ? "mods/pass-zh/tear-sel.svg" : "mods/pass-zh/tear.svg").w(u(W)).h(u(8)));

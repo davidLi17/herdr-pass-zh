@@ -5,8 +5,8 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, run } from "herdr";
-import { tr, STATES, statusBadge, changed, toggleLanguage, C, unit, root, tape, plate } from "./kit.js";
+import { run } from "herdr";
+import { tr, agentRows, STATES, statusBadge, changed, toggleLanguage, C, unit, root, tape, plate } from "./kit.js";
 import { openOrder } from "./order.js";
 
 function hhmm(d) {
@@ -34,7 +34,7 @@ export default class Header {
 
   render(_cx) {
     const u = unit();
-    const list = agents();
+    const list = agentRows();
     const filters = Object.keys(STATES).map((state) =>
       statusBadge(u, state, { count: list.filter((t) => t.status === state).length }),
     );

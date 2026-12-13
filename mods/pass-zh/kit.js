@@ -8,7 +8,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { shared, setShared, spaces, agents, home, run, window as appWindow } from "herdr";
+import { shared, setShared, spaces, agents, terminals, home, run, window as appWindow } from "herdr";
 
 const LANG = "pass-zh.uiLanguage";
 export function isChinese() {
@@ -185,10 +185,43 @@ export function shortPath(cwd) {
 
 const RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 
+// Herdr puts only attached agents in agents(). Preserve their view-local
+// status (a seen completion becomes idle), then add live Core reporters.
+// The complete address includes the machine; a display name is not unique.
+export function agentRows() {
+  const rows = new Map(agents().map((a) => [a.address, a]));
+  for (const t of terminals()) {
+    if (t.state !== "live" || !t.address || rows.has(t.address)) continue;
+    if (!Object.hasOwn(STATES, t.status)) continue;
+    const machine = t.address.includes("/") ? t.address.split("/")[0] : null;
+    const name = t.name || t.template || "";
+    rows.set(t.address, {
+      address: t.address, status: t.status, program: t.program,
+      background: true, machine, tab_name: name,
+      title: t.title || name || t.program?.name || t.address,
+      since: t.status_ms || t.created_ms || null,
+    });
+  }
+  return Array.from(rows.values());
+}
+
+export function ticketLocation(t) {
+  return t.background ? tr("后台", "BG") : code(t.space_name) + "." + t.tab_index;
+}
+
+export function ticketMachine(t) {
+  return (t.machine || t.info?.space.machine)?.toUpperCase() || tr("本机", "LOCAL");
+}
+
 export function tickets() {
-  return agents()
+  const tabs = new Map();
+  for (const space of spaces()) {
+    for (const tab of space.tabs) tabs.set(tab.id, { space, tab });
+  }
+  return agentRows()
     .map((a) => {
-      const info = tabInfo(a.tab);
+      if (a.background) return a;
+      const info = tabs.get(a.tab);
       const since = a.status === "working" ? info?.tab.working_since : info?.tab.changed_at;
       return { ...a, info, since: since ?? null };
     })
@@ -229,8 +262,12 @@ export function selectionVersion() {
 }
 
 export function select(address) {
-  // Re-selecting the same ticket also sends keyboard focus back to its terminal.
-  run("agent.focus", { terminal: address });
+  // Resolve again on click: a background terminal may have been attached
+  // or closed since the rail was drawn. Never start a replacement process.
+  const target = agentRows().find((a) => a.address === address);
+  if (!target) return;
+  if (target.background) run("terminal.keep", { terminal: address, place: "tab" });
+  else run("agent.focus", { terminal: address });
   const s = store();
   if (s.sel !== address) s.flash = null;
   s.sel = address;
