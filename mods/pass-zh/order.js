@@ -6,9 +6,9 @@
 // cook, Enter fires, Esc closes.
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, run, props, openOverlay, closeOverlay } from "herdr";
-import { tr, ticketFont, C, unit, root, tape, plate, code, flash } from "./kit.js";
+import { tr, C, unit, root, plate, code, flash } from "./kit.js";
 
 function cookName(c) {
   return c.argv ? c.name : tr("普通终端", c.name);
@@ -38,7 +38,11 @@ export default class Order {
     this.focus = cx.focus_handle();
     this.focus.focus();
     const all = spaces();
-    this.station = Math.max(0, all.findIndex((s) => s.active));
+    // Workspaces can close or move while the dialog stays open.
+    this.stationId = (all.find((s) => s.active) ?? all[0])?.id;
+    this.revealed = -1;
+    this.stations = ScrollHandle.new();
+    this.editor = ScrollHandle.new();
     this.cook = 0;
     this.text = "";
     this.err = null;
@@ -49,8 +53,8 @@ export default class Order {
   }
 
   fire() {
-    const s = spaces()[this.station];
-    if (!s) return (this.err = tr("没有可用的工作区。", "NO STATION TO SEND IT TO"));
+    const s = spaces().find((space) => space.id === this.stationId);
+    if (!s) return (this.err = tr("请重新选择工作区。", "Select an available workspace."));
     const cook = COOKS[this.cook];
     const text = this.text.trim();
     if (cook.argv && !text) return (this.err = tr("先写下要做的事。", "WRITE THE ORDER FIRST: IT'S THE AGENT'S FIRST MESSAGE"));
@@ -62,17 +66,21 @@ export default class Order {
 
   key(e, cx) {
     const m = e.modifiers;
-    const n = spaces().length;
     if (e.key === "escape") this.close();
     else if (e.key === "enter") this.fire();
-    else if (e.key === "up") this.station = (this.station - 1 + n) % Math.max(n, 1);
-    else if (e.key === "down") this.station = (this.station + 1) % Math.max(n, 1);
-    else if (e.key === "tab") this.cook = (this.cook + (m.shift ? COOKS.length - 1 : 1)) % COOKS.length;
+    else if (e.key === "up" || e.key === "down") {
+      const all = spaces();
+      const index = all.findIndex((s) => s.id === this.stationId);
+      const step = e.key === "up" ? -1 : 1;
+      const next = index < 0 ? (step > 0 ? 0 : all.length - 1) : (index + step + all.length) % all.length;
+      this.stationId = all[next]?.id;
+    } else if (e.key === "tab") this.cook = (this.cook + (m.shift ? COOKS.length - 1 : 1)) % COOKS.length;
     else if (e.key === "backspace") this.text = m.alt || m.platform ? this.text.replace(/\S+\s*$/, "") : this.text.slice(0, -1);
     else if (m.control && e.key === "u") this.text = "";
     else if (e.key_char && !m.control && !m.platform) this.text += e.key_char;
     else return;
     if (e.key !== "enter") this.err = null;
+    if (e.key === "backspace" || e.key_char || (m.control && e.key === "u")) this.editor.scroll_to_item(1);
     cx.stop_propagation();
     cx.notify();
   }
@@ -82,101 +90,114 @@ export default class Order {
   }
 
   view(u, all) {
-    const rows = all.map((s, i) =>
-      h_flex()
+    const selectedBg = "#193962";
+    const accent = "#71B6FF";
+    const field = "#121518";
+    const label = (text, hint) => h_flex()
+      .flex_none().items_center().gap(u(10))
+      .child(div().text_color("#DCE3EB").font_weight(600).child(text))
+      .when(Boolean(hint), (el) => el.child(div().text_size(u(12)).text_color(C.muted).child(hint)));
+
+    const selected = all.findIndex((s) => s.id === this.stationId);
+    if (selected !== this.revealed) {
+      this.revealed = selected;
+      if (selected >= 0) this.stations.scroll_to_item(selected);
+    }
+    const rows = all.map((s, i) => {
+      const active = i === selected;
+      return h_flex()
         .id(`pass-order-station-${s.id}`)
-        .flex_none()
-        .h(u(22))
-        .px(u(8))
-        .gap(u(10))
-        .items_center()
-        .cursor_pointer()
-        .when(i === this.station, (el) => el.bg(C.ink).text_color(C.paper))
-        .hover((x) => x.bg(i === this.station ? C.ink : C.paperShade))
+        .flex_none().h(u(30)).px(u(10)).gap(u(10)).items_center()
+        .rounded(u(4)).cursor_pointer()
+        .bg(active ? selectedBg : field)
+        .text_color(active ? "#F2F7FF" : C.text)
+        .hover((x) => x.bg(active ? selectedBg : "#29323C"))
         .on_click((_e, cx) => {
-          this.station = i;
+          this.stationId = s.id;
+          this.err = null;
           cx.notify();
         })
-        .child(div().flex_none().w(u(44)).child(code(s.name)))
-        .child(div().flex_1().min_w(0).truncate().child(s.name.toUpperCase()))
-        .child(div().flex_none().child(s.machine ? s.machine.toUpperCase() : tr("本机", "LOCAL"))),
-    );
-    const cooks = COOKS.map((c, i) =>
-      div()
+        .child(div().flex_none().w(u(3)).h(u(16)).rounded(u(2)).bg(active ? accent : "#00000000"))
+        .child(div().flex_none().w(u(58)).truncate().text_size(u(12)).text_color(active ? "#B7D8FF" : C.muted).child(code(s.name)))
+        .child(div().flex_1().min_w(0).truncate().font_weight(active ? 600 : 400).child(s.name.toUpperCase()))
+        .child(div().flex_none().text_size(u(12)).text_color(active ? "#C6E2FF" : C.muted)
+          .child(s.machine ? s.machine.toUpperCase() : tr("本机", "LOCAL")));
+    });
+
+    const cooks = COOKS.map((c, i) => {
+      const active = i === this.cook;
+      return div()
         .id(`pass-order-cook-${i}`)
-        .flex_none()
-        .px(u(10))
-        .h(u(24))
-        .flex()
-        .items_center()
-        .cursor_pointer()
-        .border_1()
-        .border_color(C.ink)
-        .when(i === this.cook, (el) => el.bg(C.ink).text_color(C.paper))
+        .flex_none().px(u(15)).h(u(32)).rounded(u(16)).flex().items_center().cursor_pointer()
+        .border_1().border_color(active ? accent : "#48535F")
+        .bg(active ? selectedBg : C.steelHi)
+        .text_color(active ? "#D7EAFF" : C.text)
+        .font_weight(active ? 600 : 400)
+        .hover((x) => x.bg(active ? selectedBg : "#37424E"))
         .on_click((_e, cx) => {
           this.cook = i;
+          this.err = null;
           cx.notify();
         })
-        .child(cookName(c)),
-    );
+        .child(cookName(c));
+    });
     const on = this.focus.is_focused();
+    const isAgent = Boolean(COOKS[this.cook].argv);
+    const unavailable = selected < 0 && all.length > 0;
+    const warning = this.err || (unavailable ? tr("工作区已关闭，请重新选择。", "Workspace closed. Select another.") : "");
+    const placeholder = isAgent
+      ? tr("比如，查一下登录测试为什么有时会失败", "e.g. investigate an intermittent login test failure")
+      : tr("例如，开发环境", "e.g. development");
 
     return root(
       u,
-      v_flex()
-        .id("pass-order")
-        .track_focus(this.focus)
+      v_flex().id("pass-order").track_focus(this.focus)
         .on_key_down((e, cx) => this.key(e, cx))
-        .size_full()
-        .bg(C.paper)
-        .px(u(22))
-        .py(u(18))
-        .gap(u(10))
-        .font_family(ticketFont())
-        .text_size(u(18))
-        .line_height(`${u(18)}px`)
-        .text_color(C.ink)
-        .border_t(u(6))
-        .border_color(C.lamp),
+        .size_full().bg(C.steel).rounded(u(10)).border_1().border_color("#434F5C")
+        .px(u(22)).py(u(18)).gap(u(9)),
       tr(13, 12),
     )
+      .child(div().flex_none().text_size(u(21)).line_height("28px").text_color("#F4F7FB")
+        .font_weight(700).child(tr("派新任务", "NEW TICKET")))
+      .child(label(tr("工作区", "WORKSPACE"), tr("↑ ↓ 选择", "↑ ↓ Select")))
+      .child(v_flex().id("pass-order-stations").flex_none().h(u(160)).p(u(4))
+        .rounded(u(6)).border_1().border_color(C.brushed).bg(field)
+        .overflow_y_scrollbar().track_scroll(this.stations)
+        .on_size_change((_size, cx) => {
+          if (this.revealed >= 0) {
+            this.stations.scroll_to_item(this.revealed);
+            cx.notify();
+          }
+        })
+        .children(rows)
+        .when(!rows.length, (el) => el.child(div().p(u(10)).text_color(C.muted).child(tr("暂无工作区", "No workspaces")))))
+      .child(label(tr("执行工具", "TOOL"), tr("Tab 切换", "Tab to switch")))
+      .child(h_flex().flex_none().gap(u(8)).children(cooks))
+      .child(label(isAgent ? tr("具体做什么", "TASK") : tr("终端标签名（可选）", "TAB NAME (OPTIONAL)")))
       .child(
-        h_flex()
-          .flex_none()
-          .justify_between()
-          .items_center()
-          .child(div().text_size(u(tr(22, 30))).line_height(`${u(28)}px`).child(tr("派新任务", "NEW TICKET")))
-          .child(tape(u, tr("任务单", "FIRE IT TO THE LINE"), C.tapeRed)),
+        v_flex().id("pass-order-input").flex_1().min_h(u(46)).min_w(0)
+          .rounded(u(6)).bg(field).border_1().border_color(on ? accent : C.brushed)
+          .px(u(12)).py(u(8)).overflow_y_scrollbar().track_scroll(this.editor)
+          .on_mouse_down("left", (_e, cx) => {
+            cx.stop_propagation();
+            this.focus.focus();
+            cx.notify();
+          })
+          .child(div().flex_none().w_full().min_w(0).whitespace_normal().line_height("21px")
+            .text_color(this.text ? C.text : "#9EABB9")
+            .child(this.text ? this.text + (on ? "▏" : "") : placeholder))
+          .child(div().flex_none().h(u(1))),
       )
-      .child(div().flex_none().text_color("#a79f8d").whitespace_nowrap().overflow_hidden().child("- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -"))
-      .child(div().flex_none().text_color(C.inkSoft).child(tr("在哪儿做（↑ ↓ 选择工作区）", "STATION  (UP / DOWN)")))
-      .child(v_flex().id("pass-order-stations").flex_none().max_h(u(22 * 6)).overflow_y_scroll().children(rows))
-      .child(div().flex_none().text_color(C.inkSoft).child(tr("交给谁（Tab 切换）", "COOK  (TAB)")))
-      .child(h_flex().flex_none().gap(u(6)).children(cooks))
-      .child(div().flex_none().text_color(C.inkSoft).child(COOKS[this.cook].argv ? tr("具体做什么", "THE ORDER  (THE AGENT'S FIRST MESSAGE)") : tr("终端标签名（可选）", "TAB NAME (OPTIONAL)")))
       .child(
-        h_flex()
-          .flex_none()
-          .min_h(u(30))
-          .px(u(8))
-          .items_center()
-          .border_b(u(2))
-          .border_color(on ? C.lampDeep : C.ink)
-          .child(div().flex_1().min_w(0).text_color(this.text ? C.ink : "#6f6858").child(this.text || (COOKS[this.cook].argv ? tr("比如，查一下登录测试为什么有时会失败", "e.g. fix the flaky login test, then open a PR") : tr("例如，开发环境", "e.g. development"))))
-          .when(on, (el) => el.child(div().flex_none().w(u(2)).h(u(18)).bg(C.ink))),
-      )
-      .child(div().flex_1())
-      .when(Boolean(this.err), (el) => el.child(div().flex_none().text_color(C.call).child(this.err)))
-      .child(
-        h_flex()
-          .flex_none()
-          .gap(u(8))
-          .justify_end()
-          .child(plate(u, "pass-order-cancel", tr("取消 (Esc)", "86 IT  (ESC)"), () => this.close(), { fill: "#d9d0b8", ink: C.ink }))
-          .child(plate(u, "pass-order-fire", tr(COOKS[this.cook].argv ? "派发任务 (Enter)" : "打开终端 (Enter)", "FIRE  (ENTER)"), (_e, cx) => {
+        h_flex().flex_none().items_center().gap(u(10))
+          .child(div().flex_1().min_w(0).text_size(u(12)).text_color("#FFAAA5").child(warning))
+          .child(plate(u, "pass-order-cancel", tr("取消 (Esc)", "CANCEL (ESC)"), () => this.close(), {
+            fill: C.steelHi, ink: C.text, h: 34,
+          }))
+          .child(plate(u, "pass-order-fire", tr(isAgent ? "派发任务 (Enter)" : "打开终端 (Enter)", "FIRE  (ENTER)"), (_e, cx) => {
             this.fire();
             cx.notify();
-          }, { fill: C.lamp, ink: C.lampInk })),
+          }, { fill: C.lamp, ink: C.lampInk, h: 34 })),
       );
   }
 }

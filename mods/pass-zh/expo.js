@@ -14,7 +14,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { hc, run, focused, nextCommand } from "herdr";
-import { tr, ticketFont, taskLabel, C, unit, root, tickets, current, select, selectionVersion, changed, statusBadge, visibleTickets, code, number, clean, ago, tape, plate, flash, lastFlash } from "./kit.js";
+import { tr, taskLabel, C, unit, root, tickets, current, select, selectionVersion, changed, statusBadge, visibleTickets, code, number, clean, ago, tape, plate, flash, lastFlash } from "./kit.js";
 import { openOrder } from "./order.js";
 
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]/g;
@@ -168,7 +168,7 @@ export default class Expo {
       .gap(u(8))
       .items_center()
       .child(tape(u, tr("任务详情", "EXPO"), C.tapeBlue))
-      .child(div().flex_1().text_color(C.muted).child(t ? `#${number(t.address)}  ${code(t.space_name)}.${t.tab_index}  ·  ${t.info?.space.machine ? t.info.space.machine.toUpperCase() : tr("本机", "LOCAL")}` : tr("还没选任务", "NO TICKET")));
+      .child(div().flex_1().min_w(0).truncate().text_color(C.muted).child(t ? `#${number(t.address)}  ${code(t.space_name)}.${t.tab_index}  ·  ${t.info?.space.machine ? t.info.space.machine.toUpperCase() : tr("本机", "LOCAL")}` : tr("还没选任务", "NO TICKET")));
     if (!t && tickets().length)
       return panel.child(head).child(div().text_color(C.muted).child(tr("点上方任务单，左边直接打字，右边看进展。", "Select a ticket to type in its terminal and see its latest output.")));
     if (!t)
@@ -182,40 +182,39 @@ export default class Expo {
     const task = taskLabel(t);
     const tab = String(t.tab_name ?? "").trim();
 
+    const lines = this.lines.length ? this.lines : [
+      this.reading ? tr("正在查看进展…", "READING THE STATION…") : tr("终端暂无输出", "NOTHING ON SCREEN YET"),
+    ];
+    const time = this.readAt
+      ? [this.readAt.getHours(), this.readAt.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":")
+      : "";
     const strip = v_flex()
-      .flex_1()
-      .min_h(u(120))
-      .bg(C.paper)
-      .px(u(10))
-      .py(u(8))
-      .font_family(ticketFont())
-      .text_size(u(tr(13, 16)))
-      .line_height(`${u(tr(18, 15))}px`)
-      .text_color(C.ink)
-      .overflow_hidden()
+      .flex_1().min_h(u(90)).min_w(0).rounded(u(7))
+      .border_1().border_color(C.brushed).bg(C.steelLo).overflow_hidden()
       .child(
-        h_flex()
-          .flex_none()
-          .justify_between()
-          .gap(u(8))
-          .text_color(C.inkSoft)
-          .child(div().flex_1().min_w(0).truncate().child(`${tr("最新进展", "FROM THE STATION")}${this.readAt ? `  ·  ${String(this.readAt.getHours()).padStart(2, "0")}:${String(this.readAt.getMinutes()).padStart(2, "0")}` : ""}`))
-          .child(
-            div()
-              .id("pass-reread")
-              .flex_none()
-              .cursor_pointer()
-              .text_color(C.ink)
-              .hover((s) => s.text_color(C.call))
-              .on_click((_e, cx) => {
-                this.readStatus = null;
-                cx.notify();
-              })
-              .child(this.reading ? tr("读取中…", "READING…") : tr("刷新", "READ AGAIN")),
-          ),
+        h_flex().flex_none().h(u(39)).px(u(12)).gap(u(9)).items_center()
+          .border_b(u(1)).border_color("#303841")
+          .child(div().flex_none().font_weight(600).text_color(C.text).child(tr("最新进展", "LATEST OUTPUT")))
+          .child(div().flex_1().min_w(0).truncate().text_size(u(12)).text_color(C.muted).child(time))
+          .child(div().id("pass-reread").flex_none().cursor_pointer().px(u(4))
+            .text_color("#8BC2FF").hover((s) => s.text_color("#C5E2FF"))
+            .on_click((_e, cx) => {
+              this.readStatus = null;
+              cx.notify();
+            })
+            .child(this.reading ? tr("读取中…", "READING…") : tr("刷新", "REFRESH"))),
       )
-      .child(div().flex_none().text_color("#a79f8d").whitespace_nowrap().overflow_hidden().child("- - - - - - - - - - - - - - - - - - - - - - - -"))
-      .children((this.lines.length ? this.lines : [this.reading ? tr("正在查看进展…", "READING THE STATION…") : tr("终端暂无输出", "NOTHING ON SCREEN YET")]).map((l) => div().flex_none().whitespace_nowrap().overflow_hidden().child(l)));
+      .child(
+        v_flex().id("pass-output-" + t.address).flex_1().min_w(0).min_h(0)
+          .px(u(13)).py(u(11)).gap(u(6)).overflow_y_scrollbar()
+          .text_size(u(13)).line_height("21px")
+          .children(lines.map((line) => {
+            const meta = /^(?:[│└├↳]|file:|[A-Za-z]:[\\/]|~?\/|\s*\d{1,2}:\d\d\b)/i.test(line.trimStart());
+            return div().flex_none().min_w(0).w_full().whitespace_normal()
+              .text_color(meta || !this.lines.length ? "#ABB9C8" : "#DDE4EC")
+              .child(line);
+          })),
+      );
 
     const gate = (ok, el) => (ok ? el : el.opacity(0.35));
     const yes = gate(
@@ -256,9 +255,9 @@ export default class Expo {
       .h(u(34))
       .px(u(10))
       .items_center()
-      .bg(on ? "#2b2116" : C.steelLo)
+      .bg(C.steelLo)
       .border_1()
-      .border_color(on ? C.lamp : C.brushed)
+      .border_color(on ? "#71B6FF" : C.brushed)
       .rounded(u(3))
       .cursor_pointer()
       .on_mouse_down("left", (_e, cx) => {
@@ -277,14 +276,14 @@ export default class Expo {
         v_flex()
           .flex_none()
           .gap(u(4))
-          .child(div().font_family(ticketFont()).text_size(u(tr(17, 26))).line_height(`${u(24)}px`).text_color(C.text).max_h(u(48)).overflow_hidden().tooltip(tr(t.title || tab, order)).child(tr(task || tab, order) || tr("未命名任务", "NO ORDER")))
+          .child(div().font_weight(600).text_size(u(17)).line_height("24px").text_color("#EEF3F9").max_h(u(48)).overflow_hidden().tooltip(tr(t.title || tab, order)).child(tr(task || tab, order) || tr("未命名任务", "NO ORDER")))
           .child(div().truncate().text_color(C.muted).child(tr(task && tab !== task ? tab : "", title || t.program?.name || "")))
           .child(
             h_flex()
               .gap(u(8))
               .items_center()
               .child(statusBadge(u, t.status))
-              .child(div().flex_1().min_w(0).truncate().text_color(C.dim).child(`${ago(t.since)}${tr("", " ON THE RAIL")}  ·  ${(t.program?.name ?? "").toUpperCase()}`)),
+              .child(div().flex_1().min_w(0).truncate().text_color(C.muted).child(`${ago(t.since)}${tr("", " ON THE RAIL")}  ·  ${(t.program?.name ?? "").toUpperCase()}`)),
           ),
       )
       .child(strip)
