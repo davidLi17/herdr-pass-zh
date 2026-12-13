@@ -9,6 +9,8 @@ const fs = require("node:fs"),
 let motion = [],
   shown = [],
   colors = [],
+  wrapped = [],
+  scrollAreas = [],
   lang,
   cb,
   nodes = {},
@@ -17,13 +19,17 @@ let motion = [],
   pending = [],
   jobs = [];
 function elem() {
-  let id,
+  let id, wrap = false,
     el = new Proxy(
       {},
       {
         get(_, k) {
           return (...args) => {
             if (k === "id") id = args[0];
+            if (k === "whitespace_normal") wrap = true;
+            if (k === "whitespace_nowrap") wrap = false;
+            if (k === "child" && wrap && typeof args[0] === "string") wrapped.push(args[0]);
+            if (k === "overflow_y_scrollbar") scrollAreas.push(id);
             if (k === "loop") motion.push(args);
             if (k === "bg") colors.push(args[0]);
             if (k === "on_click" && id === "pass-language") cb = args[0];
@@ -47,7 +53,8 @@ const tickets = ["working", "done", "idle", "blocked"].map((status, i) => ({
   title: "检查首页 Demo " + i,
   status,
 }));
-const spaces = () => [{ id: "s", name: "Web", active: true, tabs: [{ id: "tab", index: 1 }] }];
+const workspaceList = [{ id: "s", name: "Web", active: true, tabs: [{ id: "tab", index: 1 }] }];
+const spaces = () => workspaceList;
 let platform = 'windows';
 const fake = {
   window: () => (platform ? { platform } : null),
@@ -111,7 +118,10 @@ for (const [key, obj] of Object.entries({
     },
     View: class {},
   },
-  "gpui-base": { h_flex: elem, v_flex: elem },
+  "gpui-base": {
+    h_flex: elem, v_flex: elem,
+    ScrollHandle: { new: () => ({ scroll_to_item(i) { this.last = i; } }) },
+  },
   herdr: fake,
 })) {
   mods[key] = new vm.SyntheticModule(Object.keys(obj), function () {
@@ -152,6 +162,43 @@ for (const n of ["kit", "order", "expo", "header", "rail", "station", "main"]) {
   rail.init({}, cx);
   expo.init({}, cx);
   order.init({}, cx);
+  const draft = "长任务说明 ".repeat(30);
+  const pathLine = "file: /demo/" + "long-path/".repeat(15) + "report.txt";
+  order.key({ key: "text", key_char: draft, modifiers: {} }, cx);
+  order.render(cx);
+  assert.equal(order.text, draft);
+  assert.equal(order.editor.last, 1);
+  assert(scrollAreas.includes("pass-order-input"));
+  assert(scrollAreas.includes("pass-order-stations"));
+  assert(wrapped.some((value) => value.startsWith(draft)));
+  assert(colors.includes("#1b1f23") && colors.includes("#193962"));
+  assert(!colors.includes("#f6f1e3"));
+  order.key({ key: "u", modifiers: { control: true } }, cx);
+  assert.equal(order.text, "");
+  // A different workspace can move into the same row while the user types.
+  workspaceList.unshift({ id: "other", name: "Docs", tabs: [] });
+  order.render(cx);
+  assert.equal(order.stationId, "s");
+  assert.equal(order.stations.last, 1);
+  order.key({ key: "up", modifiers: {} }, cx);
+  assert.equal(order.stationId, "other");
+  workspaceList.shift();
+  order.text = "example draft";
+  order.fire();
+  assert.equal(order.err, "请重新选择工作区。");
+  assert.equal(calls.length, 0);
+  assert.equal(order.text, "example draft");
+  order.key({ key: "down", modifiers: {} }, cx);
+  assert.equal(order.stationId, "s");
+  order.text = "";
+  expo.lines = [pathLine];
+  expo.view((x) => x, tickets[0]);
+  assert(scrollAreas.includes("pass-output-t10"));
+  assert(wrapped.includes(pathLine));
+  assert(!colors.includes("#f6f1e3"));
+  assert(colors.includes("#121518"));
+  expo.lines = [];
+  console.log("PASS: dark panels, selected workspace, wrapped draft and scrollable output");
   for (const zh of [true, false, true]) {
     texts = [];
     head.render(cx);
@@ -198,6 +245,7 @@ for (const n of ["kit", "order", "expo", "header", "rail", "station", "main"]) {
           "FIRE  (ENTER)",
         ];
     for (const label of expected) assert(texts.includes(label), label);
+    assert(!texts.includes("任务单") && !texts.includes("FIRE IT TO THE LINE"));
     assert.equal(api.isChinese(), zh);
     console.log(zh ? "zh" : "en", texts.length, "rendered labels OK", api.ago(Date.now() - 63000));
     if (zh && lang === "zh-CN") break;
